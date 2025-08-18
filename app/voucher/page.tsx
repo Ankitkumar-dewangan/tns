@@ -1665,10 +1665,6 @@ const handleSubmit = async (e) => {
       submittedAt: currentTimestamp,
     }
 
-    // Generate PDF
-    const pdfBase64 = await generatePDFBlob(submissionData)
-    const fileName = `Voucher_${new Date().toISOString().split("T")[0]}_${Date.now()}.pdf`
-
     // Prepare data for Google Sheets - Leave voucher number empty (position 1)
     const sheetData = [
       currentTimestamp,
@@ -1697,7 +1693,7 @@ const handleSubmit = async (e) => {
       username, // Column X (Name) - Currently logged-in username
     ]
 
-    // Submit to Google Sheets with PDF upload
+    // 1️⃣ Submit to Google Sheets (without PDF first)
     const response = await fetch(
       "https://script.google.com/macros/s/AKfycbwRki3ZrtT9lbGI3pPUHQZefBJzMQCA8oGBr6C7LVHrMbxLrkMHg8nQi6GSVvzSNN1F/exec",
       {
@@ -1709,8 +1705,8 @@ const handleSubmit = async (e) => {
           sheetName: "History",
           action: "insertWithPDF",
           rowData: JSON.stringify(sheetData),
-          pdfData: pdfBase64,
-          fileName: fileName,
+          pdfData: "", // 👈 Abhi empty bhej rahe hain
+          fileName: "",
           folderId: "1fnjCwWiu16-RBPNqjUGkKRVrf3o3Hwoo",
         }),
       },
@@ -1718,27 +1714,51 @@ const handleSubmit = async (e) => {
 
     const result = await response.json()
     if (result.success) {
-      // Get the generated voucher number from the response
+      // 2️⃣ Get the generated voucher number from backend
       const generatedVoucherNo = result.voucherNumber
-      
-      // Update submissionData with the generated voucher number for localStorage
+
+      // 3️⃣ Ab voucher number ke sath final data banao
       const finalSubmissionData = {
         ...submissionData,
-        voucherNo: generatedVoucherNo
+        voucherNo: generatedVoucherNo,
       }
-      
-      // Save to localStorage with the correct voucher number
+
+      // 4️⃣ Abhi PDF banao correct voucher number ke sath
+      const pdfBase64 = await generatePDFBlob(finalSubmissionData)
+      const fileName = `Voucher_${generatedVoucherNo}.pdf`
+
+      // 5️⃣ Ab PDF upload kar do
+      const pdfResponse = await fetch(
+        "https://script.google.com/macros/s/AKfycbwRki3ZrtT9lbGI3pPUHQZefBJzMQCA8oGBr6C7LVHrMbxLrkMHg8nQi6GSVvzSNN1F/exec",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: new URLSearchParams({
+            sheetName: "History",
+            action: "uploadPDFOnly",
+            voucherNumber: generatedVoucherNo,
+            pdfData: pdfBase64,
+            fileName: fileName,
+            folderId: "1fnjCwWiu16-RBPNqjUGkKRVrf3o3Hwoo",
+          }),
+        },
+      )
+      const pdfResult = await pdfResponse.json()
+
+      // 6️⃣ Save locally
       const existingVouchers = JSON.parse(localStorage.getItem("tns_vouchers") || "[]")
       existingVouchers.push(finalSubmissionData)
       localStorage.setItem("tns_vouchers", JSON.stringify(existingVouchers))
 
-      alert(`Voucher ${generatedVoucherNo} submitted successfully! PDF uploaded to Google Drive: ${result.pdfUrl}`)
+      alert(`Voucher ${generatedVoucherNo} submitted successfully! PDF uploaded to Google Drive: ${pdfResult.pdfUrl}`)
 
-      // Get next voucher number for display (this is just for preview, actual generation happens on backend)
+      // Get next voucher number for display
       const nextVoucher = await getNextVoucherNumber()
       setNextVoucherNumber(nextVoucher)
 
-      // Reset form for new voucher
+      // Reset form
       setVoucherData((prev) => ({
         ...prev,
         id: "voucher_" + Date.now(),
@@ -1757,7 +1777,7 @@ const handleSubmit = async (e) => {
         amount: "",
         amountInWords: "",
         particulars: "",
-        entryDoneBy: username, // Keep the logged-in user for the next voucher
+        entryDoneBy: username, // Keep the logged-in user
         checkedBy: "",
         approvedBy: "",
       }))
@@ -1771,6 +1791,7 @@ const handleSubmit = async (e) => {
     setIsSubmitting(false) // Stop loading
   }
 }
+
 
   return (
 
